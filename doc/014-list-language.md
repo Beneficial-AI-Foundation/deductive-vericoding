@@ -4,17 +4,41 @@ See `DeductiveVericoding/ListLanguage/`.
 
 ## The idea
 
-There are two ways to get a program that provably meets a specification. One is to *generate* a
-candidate and then try to prove it correct, retrying until the proof goes through. The other is to
-*derive* the program from the specification: break the specification into smaller ones, solve those,
-and combine the solutions. Each step is a small rule that is proved correct once and for all, so
-the finished program needs no separate proof. This project explores the second way, which we call
-**deductive vericoding**, in Lean 4.
+Language models now write code faster than anyone can review it. *Vericoding*
+([Bursuc et al., 2025](https://arxiv.org/abs/2509.22908)) asks them for more: code together with
+a machine-checked proof that it meets a formal specification. If the proof checks, nobody has to
+trust the code, or whoever wrote it.
 
-The setting is deliberately small: a typed functional language over natural numbers and lists of
-natural numbers. Small enough that every rule can be proved, and still rich enough to need
-recursion, case splits and helper functions. It is large enough to express list reversal, filtering,
-partitioning, merging and insertion sort.
+The usual recipe is *generate, then verify*: propose a program, try to prove it correct, and retry
+until a proof goes through. The hard part comes last. Proving a finished program correct is often
+harder than writing it, and a failed proof rarely says whether the program or the proof is wrong.
+
+The other way is to *derive* the program from the specification: break the specification into
+smaller ones, solve those, and combine the solutions. Each step is a small rule, proved correct
+once and for all, so the program and its proof are built together, and what is left to prove at
+each step is a small, local fact. We call this **deductive vericoding**. A search for a derivation
+can fail to find one, but it can never return a wrong program.
+
+The idea is not new: deductive program synthesis goes back to
+[Manna and Waldinger (1980)](https://doi.org/10.1145/357084.357090). In an earlier Coq
+formalization ([Lim, 2022, Appendix A](jin-xing-lim-thesis.pdf)), choosing different
+divide-and-conquer induction principles for one sorting specification yields insertion sort,
+merge sort and quicksort. What has changed is the tooling: in Lean 4 the language, the prover and
+the search live in one system, with automation strong enough to find many derivations by itself.
+
+Here is where this post is heading. Sorting can be specified by what a sorted output *is*:
+
+```lean
+def Sorted (inp out : List Nat) : Prop := Ordered out ∧ (List.Perm inp out)
+```
+
+`out` must be in order (each element at most the next) and a rearrangement of `inp`. Nothing says
+how to sort. We will break this specification into smaller ones, settle each with a small fact
+about `Ordered` or `Perm`, and get an insertion sort that is correct by construction.
+
+To get there, we work in a deliberately small setting: a typed functional language over natural
+numbers and lists of natural numbers. It is small enough that every rule can be proved, and rich
+enough to need recursion, case splits and helper functions.
 
 ## The language
 
