@@ -2,8 +2,6 @@
 
 *Deductive vericoding in a small list language*
 
-See `DeductiveVericoding/ListLanguage/`.
-
 ## The idea
 
 Language models now write code faster than anyone can review it. *Vericoding*
