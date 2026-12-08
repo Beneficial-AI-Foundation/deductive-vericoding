@@ -171,8 +171,23 @@ def List123Solution'' : List123Problem := by vericode
 
 ## Recursion
 
-There is no general recursion in the language; instead a list is folded with `listRec R base step`,
-where `R` is a **recursor**. A recursor says how to take a value apart:
+Most languages let a function call itself, and whether it terminates is a separate question: many
+do not check, and Lean asks for a termination argument (`termination_by`) when it cannot find one
+itself. Functional programmers often use a *fold* instead, a fixed recursion pattern such as
+"combine the head with the result for the tail".
+
+Our language has no general recursion. Its only loop is the fold `listRec R base step`, whose shape
+is set by a parameter `R`, a **recursor**. This buys three things:
+
+- **Every program terminates.**
+- **Induction is proved once**, inside the recursion combinator `ListRecTactic` (below). A
+  derivation gets the induction hypothesis for free instead of proving the recursion correct
+  itself.
+- **The shape is a choice.** Since the recursor is a parameter rather than built in, new shapes of
+  recursion can be added the same way, and choosing one chooses the shape of the algorithm (more
+  at the end of this section).
+
+A recursor says how to take a value apart:
 - whether it is a base case (its `depth` is `0`);
 - otherwise, how to `split` it into some data plus smaller values of the same type, and how to put
   it back together (`unsplit`).
@@ -209,8 +224,9 @@ structure Recursor (s u : Tpe) (d : Nat) where
                          step (u, (x₁, …, xₙ), (res₁, …, resₙ))
 ```
 
-The recursor used most is `UnCons` (`Recursors.lean`): depth is the length of the list, `split`
-takes `a :: l` to `(a, l)`, and there is one smaller value (`d = 1`):
+The recursor used most is `UnCons`
+([`Recursors.lean`](../DeductiveVericoding/ListLanguage/Recursors.lean)): depth is the length of
+the list, `split` takes `a :: l` to `(a, l)`, and there is one smaller value (`d = 1`):
 
 ```lean
 def UnCons : Recursor .list .nat 1 := {
@@ -224,7 +240,8 @@ def UnCons : Recursor .list .nat 1 := {
 }
 ```
 
-With it, `listRec` is ordinary head/tail recursion:
+The `[]` case of `split` returns a dummy value that is never used: `[]` has depth `0`, so it is a
+base case. With `UnCons`, `listRec` is ordinary head/tail recursion:
 
 ```
 listRec UnCons base step [5, 6]
@@ -232,23 +249,42 @@ listRec UnCons base step [5, 6]
   = step (5, [6], step (6, [], listRec UnCons base step []))
   = step (5, [6], step (6, [], base []))
 ```
-The combinator for recursion is **`ListRecTactic R`**, the induction principle. It produces
-`listRec R base step` and leaves a goal for `base`, a goal for `step`, and a side condition. In the
-step goal, the precondition says that the recursive results already satisfy the postcondition.
 
-### Walking through an example
+The combinator for recursion is **`ListRecTactic R`**. It produces `listRec R base step`, and its
+correctness proof is an induction over the recursor's depth. It leaves three goals:
 
-Take the problem "append `1` to the end of a list" (`Problems.lean`):
+- a goal for `base`, the program for inputs of depth `0`;
+- a goal for `step`, whose precondition says that the recursive results already satisfy the
+  postcondition (the induction hypothesis);
+- a side condition: if an input satisfies `Pre` and is not a base case, its smaller values satisfy
+  `Pre` too. Otherwise the recursive results could not be trusted, since the postcondition is only
+  promised for inputs that satisfy `Pre`.
+
+### Example: appending to a list
+
+We derive one program in two variants: first appending the constant `1` to a list, then appending a
+value `a` taken from the input, which needs a recursor that carries `a` along.
+
+Take the problem "append `1` to the end of a list"
+([`Problems.lean`](../DeductiveVericoding/ListLanguage/Problems.lean)):
 
 ```lean
 abbrev AppendConstantProblem :=
   Impl .list .list (fun _ => True) (fun inp out => out = inp.append [1])
 ```
 
-Here is its derivation (`AppendConstantSolution'` in `Solutions.lean`), with the goal Lean shows
+The specification uses Lean's own `List.append`, but the language has no append: the derivation
+has to build appending out of `listRec` and `cons`.
+
+Here is its derivation (`AppendConstantSolution'` in
+[`Solutions.lean`](../DeductiveVericoding/ListLanguage/Solutions.lean)), with the goal Lean shows
 after each step.
 
-**Recursion.** `apply ListRecTactic UnCons` leaves (among others) a base goal and a step goal:
+**Recursion.** `apply ListRecTactic UnCons` leaves the three goals above. The side condition holds
+trivially here, because `Pre` is `True` (the first `· simp` in the script below closes it). It
+matters once `Pre` says something: when inserting into a list that must be in order, as insertion
+sort does, it asks for a proof that the tail of an ordered list is ordered. The base goal and the
+step goal are:
 
 ```
 case base
@@ -260,10 +296,13 @@ case step
 ```
 
 The step goal is shown after `simp`. Its input is the triple `(hd, tl, res)` from the diagram, and
-its precondition is the *induction hypothesis*: `res = tl ++ [1]`.
+its precondition is the *induction hypothesis*: `res = tl ++ [1]`. The step only receives the
+pieces, so its postcondition is the original one applied to the input put back together by
+`unsplit`: `(hd :: tl) ++ [1]`, which `simp` turns into `hd :: (tl ++ [1])`. This is why a recursor
+needs `unsplit`.
 
-**The step case.** `pushpre` uses that equation to rewrite the postcondition, replacing
-`tl ++ [1]` by `res`:
+**The step case.** `pushpre` is a Lean tactic, not a combinator: it adds no code. It uses that
+equation to rewrite the postcondition, replacing `tl ++ [1]` by `res`:
 
 ```
 ⊢ Impl (nat ⊗ list ⊗ list) list (fun x => x.2.2 = x.2.1 ++ [1]) fun inp out => out = inp.1 :: inp.2.2
@@ -289,8 +328,8 @@ Both are closed by projecting out of the input (`FstTactic`/`SndTactic`, then `I
 `Vpair` splits it, `NumTactic 1` closes `o₁ = 1`, and `NilTactic` closes `o₂ = []`.
 
 The finished `Impl` contains the program `listRec(λ _ => [1], λ (hd, tl, res) => hd :: res)`
-(simplified by hand; the printed term has many administrative redexes), and its correctness proof
-was assembled along the way:
+(simplified by hand; the printed term is longer, full of trivial `(λ x => …) y` steps that each
+combinator adds), and its correctness proof was assembled along the way:
 
 ```
 #eval AppendConstantSolution'.code.eval [5, 6]   -- [5, 6, 1]
@@ -324,7 +363,15 @@ def AppendConstantSolution' : AppendConstantProblem := by
       simp
 ```
 
-### Recursing with a parameter: `Param`
+That is a long script, but every step either applies a combinator or rewrites the goal (`simp`,
+`pushpre`), so `vericode` (explained in the [next section](#vericode-searching-for-the-derivation))
+finds a derivation of the same program on its own:
+
+```lean
+def AppendConstantSolution'' : AppendConstantProblem := by vericode
+```
+
+### Appending a value from the input: `Param`
 
 Now take "append `a` to the end of `l`", where `a` is part of the input (`Problems.lean`):
 
@@ -333,9 +380,9 @@ abbrev AppendProblem := Impl (.nat ⊗ .list) .list (fun _ => True) (fun ⟨a, l
 ```
 
 The recursion should still run over the list `l`, but the input is now a pair `(a, l)`, which
-`UnCons` can't split. Simply dropping `a` doesn't work either: the base case has to return `[a]`,
-so every recursive call needs to know `a`. What's needed is a recursor that splits `l` as `UnCons`
-does and hands the unchanged `a` along to each smaller value.
+`UnCons` cannot split. Simply dropping `a` does not work either: the base case has to return
+`[a]`, so every recursive call needs to know `a`. What is needed is a recursor that splits `l` as
+`UnCons` does and hands the unchanged `a` along to each smaller value.
 
 `Param` builds exactly that from any recursor. Given `R : Recursor s u d`, it gives a
 `Recursor (t ⊗ s) u d` that splits the `s` part with `R` and pairs every smaller value with the same
@@ -345,21 +392,29 @@ parameter:
 (Param UnCons).split (9, [5, 6]) = (5, (9, [6]))
 ```
 
-The derivation is the AppendConstant one with this recursor: `apply ListRecTactic (Param (t := .nat)
-Nat.one_pos UnCons)`. The base case now returns `[a]` by taking `a` from the input instead of the
-constant `1`. `vericode` finds it too:
+The derivation is the AppendConstant one with this recursor:
+`apply ListRecTactic (Param (t := .nat) Nat.one_pos UnCons)`. Here `(t := .nat)` is the type of the
+parameter `a`, and `Nat.one_pos` proves `1 > 0`: `Param` needs the recursor to produce at least one
+smaller value, because it takes `a` back from them when it puts the input together again. The base
+case now returns `[a]` by taking `a` from the input instead of the constant `1`. `vericode` finds
+this derivation too:
 
 ```lean
 def AppendSolution'' : AppendProblem := by vericode
 ```
 
 ```
-#eval AppendSolution'.code.eval (9, [5, 6])   -- [5, 6, 9]
+#eval AppendSolution''.code.eval (9, [5, 6])   -- [5, 6, 9]
 ```
 
-Recursors are a parameter of `listRec`, rather than built in, so that other shapes of recursion
-can be added the same way. `Recursors.lean` also defines `Halve`, which splits a list into *two*
-halves: the shape merge sort needs, where the step receives two recursive results.
+Besides `UnCons` and `Param`, `Recursors.lean` defines `Halve`, which splits a list into *two*
+halves. The recursor decides the shape of the program a derivation produces. With `UnCons`, the
+step combines the head with the result for the tail, the shape of insertion sort. With `Halve`, it
+combines the results for two halves, the divide-and-conquer shape of merge sort. So choosing the
+recursor, a single `apply`, chooses the kind of algorithm; the rest of the derivation fills in the
+base and the step. No derivation uses `Halve` yet (see [Limitations](#limitations)). `Halve`'s
+depth is the length minus one, so both the empty list and one-element lists are base cases: halving
+`[x]` would give `[]` and `[x]` again, which is not smaller.
 
 ## `vericode`: searching for the derivation
 
