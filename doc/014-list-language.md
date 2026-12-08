@@ -798,11 +798,13 @@ to preserve meaning (`toList'_eval`), so `toImpl` turns a solved parametrized pr
 
 | File | Contents |
 |---|---|
-| `ListLanguage/Basic.lean` | types, terms, `Recursor`, `Impl` |
-| `ListLanguage/Recursors.lean` | `UnCons`, `Param`, `Halve` |
-| `ListLanguage/Tactics.lean` | the combinators |
-| `ListLanguage/VericodeTactic.lean` | `vericode`, its front-ends, `relaxPost`, `natCases` |
-| `ListLanguage/Problems.lean`, `Solutions.lean` | specs; solutions by hand, by combinators, by `vericode` |
-| `ListLanguage/InsertionSort.lean` | sorting specs, guided insertion sort |
-| `ListLanguage/HarderProblems.lean` | relational specs, their solutions, the frontier |
-| `ListLanguage/Parametrized/` | de Bruijn variant, `vericodeP`, verified translation |
+| [`README.md`](../README.md) | how to build the project (Lean `v4.24.0`, `lake build`) |
+| [`ListLanguage/Basic.lean`](../DeductiveVericoding/ListLanguage/Basic.lean) | types, terms, `Recursor`, `Impl` |
+| [`ListLanguage/Recursors.lean`](../DeductiveVericoding/ListLanguage/Recursors.lean) | `UnCons`, `Param`, `Halve` |
+| [`ListLanguage/Tactics.lean`](../DeductiveVericoding/ListLanguage/Tactics.lean) | the combinators |
+| [`ListLanguage/VericodeTactic.lean`](../DeductiveVericoding/ListLanguage/VericodeTactic.lean) | `vericode`, its front-ends, `relaxPost`, `natCases` |
+| [`ListLanguage/VericodeRuleSet.lean`](../DeductiveVericoding/ListLanguage/VericodeRuleSet.lean) | declares `vericode`'s rule set, `VericodeL` |
+| [`ListLanguage/Problems.lean`](../DeductiveVericoding/ListLanguage/Problems.lean), [`Solutions.lean`](../DeductiveVericoding/ListLanguage/Solutions.lean) | specs; solutions by hand, by combinators, by `vericode` |
+| [`ListLanguage/InsertionSort.lean`](../DeductiveVericoding/ListLanguage/InsertionSort.lean) | sorting specs, guided insertion sort |
+| [`ListLanguage/HarderProblems.lean`](../DeductiveVericoding/ListLanguage/HarderProblems.lean) | relational specs, their solutions, the frontier |
+| [`ListLanguage/Parametrized/`](../DeductiveVericoding/ListLanguage/Parametrized/) | de Bruijn variant, `vericodeP`, verified translation |
