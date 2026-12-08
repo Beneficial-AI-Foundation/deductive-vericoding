@@ -773,17 +773,25 @@ to preserve meaning (`toList'_eval`), so `toImpl` turns a solved parametrized pr
 
 ## Limitations
 
-- **Recursion in `vericode`** only uses `UnCons` and `Param UnCons`, always on the last input
-  component. `Halve` exists, but nothing derives with it yet; a merge-sort derivation was attempted
-  and not finished.
+- **Sorting is guided.** `vericode` cannot derive insertion sort from `Sorted` on its own yet (see
+  [Sorting](#sorting)).
+- **Recursion in `vericode`** only uses `UnCons` and `Param UnCons`: it recurses only when the
+  input is a list or a pair `(x, list)`, and always on that list. `Halve` exists, but nothing
+  derives with it yet; a merge-sort derivation was attempted and not finished.
 - **The parametrized translation** always goes through `UnCons`.
 - **Two of the harder problems are guided.** MinMax needs two nested case splits, which is more
-  than the search can afford. Merge needs an insertion helper that the search can't invent.
-- **Search cost.** `FilterSolution` needs 4× Lean's default heartbeat budget, and
-  `HarderProblems.lean` takes about a minute to build.
-- **Specifications must be shaped for the search.** A postcondition headed by `∀` defeats the
-  lemma matching (frontier item 2 in `HarderProblems.lean`). Equality tests, testing a list for
-  emptiness, folds that return functions, and arithmetic are all out of reach (items 3–6).
+  than the search can afford. Merge needs an insertion helper that the search cannot invent, and
+  the side condition of its recursion needs a case split on the list that no rule performs.
+- **Search cost.** `FilterSolution` needs 4× Lean's default heartbeat budget (Lean's limit on how
+  much work a proof may take), and `HarderProblems.lean` takes about a minute to build.
+- **Correct, not efficient.** Derivations aim at correctness, not speed: the derived reverse and
+  merge take quadratic time.
+- **Specification shape.** A postcondition headed by `∀` defeats the lemma matching (frontier
+  item 2 in [`HarderProblems.lean`](../DeductiveVericoding/ListLanguage/HarderProblems.lean)).
+- **Out of reach** (frontier items 3–6): equality tests (the search deliberately never splits twice
+  on the same pair of numbers), testing a list for emptiness (`head` and `tail` have no
+  combinator), folds that return functions (no combinator applies a function taken from the
+  input), and arithmetic (the language has none).
 - **The output is unsimplified.** There is no simplifier for the synthesized terms yet.
 
 ## Where to look
