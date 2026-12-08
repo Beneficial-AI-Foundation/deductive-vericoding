@@ -511,52 +511,61 @@ depth is the length minus one, so both the empty list and one-element lists are 
 
 ## `vericode`: searching for the derivation
 
-Since every step is just `apply`ing a combinator, the derivation can be *searched for*.
-`vericode` (`VericodeTactic.lean`) is a backtracking search over the combinators, built on aesop
-(rule set `VericodeL`). The nine smoke tests at the end of `Solutions.lean`, four of them
-recursive, are solved without guidance:
+`vericode` searches for the derivation automatically
+([`VericodeTactic.lean`](../DeductiveVericoding/ListLanguage/VericodeTactic.lean)). It is built on
+aesop, Lean's general-purpose proof search, and builds programs only from the proved combinators,
+so whatever it finds is correct by construction, just like a derivation by hand. The nine smoke
+tests at the end of [`Solutions.lean`](../DeductiveVericoding/ListLanguage/Solutions.lean), four of
+them recursive, are solved without guidance, for example:
 
 ```lean
-def AppendSolution''  : AppendProblem  := by vericode
-def ReverseSolution'' : ReverseProblem := by vericode
-def ConcatSolution''  : ConcatProblem  := by vericode
+def AppendSolution''  : AppendProblem  := by vericode  -- append a value to the end of a list
+def ReverseSolution'' : ReverseProblem := by vericode  -- reverse a list
+def ConcatSolution''  : ConcatProblem  := by vericode  -- concatenate two lists
 ```
 
-A plain `apply` cannot recover some combinator arguments by unification, so most of the work went
-into small **front-ends** that compute those arguments from the goal:
+Some combinators need an argument that a plain `apply` cannot work out from the goal, such as the
+number `n` in `NumTactic n`. So most of the work went into small **front-ends** that compute such
+arguments from the goal:
 
 - `projClose` builds a whole chain of projections `inp.2.1` in one step.
 - `numClose` reads the constant `n` off `out = n`.
+- `Vpair` reads the two component goals off a pair-valued goal and applies `PairTactic`.
 - `LEEqTactic` and `PairEqTactic` handle the shapes `out = Nat.ble a b` and `out = (a, b)`.
 - `listRecUC` chooses the recursor from the input type (`UnCons` for `.list`, `Param … UnCons` for
   `_ ⊗ .list`). It then normalizes the base and step goals and applies `pushpre` once. It refuses
-  to recurse when the postcondition doesn't mention the list, or when the precondition already says
-  the list is empty.
+  to recurse when the postcondition does not mention the list, or when the precondition already
+  says the list is empty.
 - `appList` and `introTac` let the search *invent a helper function*: apply a function to a sub-list
   of the input, then derive that function separately.
 
-Reverse shows how these fit together. Its specification is
+The `Reverse` problem shows how these fit together. Its specification is
 `Impl .list .list (fun _ => True) (fun l out => out = l.reverse)`. After one `listRecUC` the step
-goal is
-`out = res ++ [hd]`, which no combinator builds directly. `appList` abstracts `res` and asks for a
-helper `f` with `f x = x ++ [hd]`. `introTac` turns that into an ordinary problem with input
-`(…, x)`, and a second `listRecUC` solves it: it's the append-constant problem again. The resulting
-program is a nested `listRec`, and it runs:
+goal is `out = res ++ [hd]`, which no combinator builds directly. `appList` abstracts `res` and asks
+for a helper `f` with `f x = x ++ [hd]`. `introTac` turns that into an ordinary problem with input
+`(…, x)`, and a second `listRecUC` solves it: it is `AppendProblem` again, appending `hd`, a value
+from the input, with `Param … UnCons`. The resulting program is a nested `listRec`, and it runs:
 
 ```
 #eval ReverseSolution''.code.eval [1,2,3,4]   -- [4, 3, 2, 1]
 ```
 
-A search can also make choices that look right but fail later. The search rules are tuned with that
-in mind:
+It is the slow reverse, though: the inner loop runs again at every step, so it takes quadratic
+time. The search finds *a* correct program, not the fastest one.
+
+A search can also make choices that look right but fail later. The search rules are tuned with
+that in mind:
 - Leaf closers are *unsafe* rules. `NilTactic` applies to every list-valued goal, and if its
-  obligation turns out false (`inp.1 :: inp.2 = []`), aesop has to be able to backtrack.
+  obligation turns out false (`inp.1 :: inp.2 = []`), aesop has to be able to undo it.
 - `pushpre` is not a free-standing rule. A step precondition `res = f l` can be used in either
   direction, and as a rule it flips the goal back and forth forever.
 
-The printed programs are correct, but they are full of administrative redexes, since every
-combinator wraps its sub-programs in a lambda. `#eval Trm.pretty …` shows them unsimplified; the
+The printed programs are correct but long: every combinator wraps its sub-programs in a lambda,
+which leaves many trivial `(λ x => …) y` steps. `#eval Trm.pretty …` shows them unsimplified; the
 programs below are simplified by hand.
+
+`vericode` can also be given facts about the specification, as `vericode [l₁, …]`; the
+[next section](#relational-specifications) shows why that is needed.
 
 ## Relational specifications
 
