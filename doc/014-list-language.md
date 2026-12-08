@@ -483,8 +483,15 @@ Some sample runs:
 
 ## Sorting
 
-The specification of sorting is relational too (`InsertionSort.lean`). It doesn't say *how* to
-sort, only what a sorted output is: ordered, and a permutation of the input.
+Sorting is the main example of this post. Every programmer knows it, its specification fits in
+one line, and yet it says nothing about how to sort, while many different algorithms meet it. That
+makes it the natural test for deriving programs: the derivation has to supply the algorithm, and
+the specification only checks the result.
+
+The specification is relational
+([`InsertionSort.lean`](../DeductiveVericoding/ListLanguage/InsertionSort.lean)): it says only what
+a sorted output is, namely ordered (each element at most the next) and a permutation of the input.
+Here it is in full, with `Ordered` spelled out:
 
 ```lean
 def Ordered : List Nat → Prop
@@ -497,6 +504,14 @@ def Sorted (inp out : List Nat) : Prop := Ordered out ∧ (List.Perm inp out)
 abbrev SortingProblem := Impl .list .list (fun _ => True) (fun inp out => Sorted inp out)
 ```
 
+The derivation below is *guided*: the case split, the outputs, and the reduction of sorting to
+insertion are chosen by hand. `vericode` cannot find it on its own yet. Sorting needs a helper with
+a precondition (insertion only works into an ordered list), and the search only invents helpers
+without one. Insertion's own recursion has a side condition, that the tail of an ordered list is
+ordered, which needs a case split on the list that no rule performs. And the facts about `Ordered`
+and `Perm` it relies on need real proofs. We are working on closing these gaps, and the Conclusion
+comes back to them as future work.
+
 Insertion sort is derived in two layers:
 
 1. **Insertion into an already sorted list.** This is a problem of its own, with a precondition:
@@ -507,29 +522,35 @@ Insertion sort is derived in two layers:
    ```
 
    `InsertionSolution` solves it with `ListRecTactic (Param UnCons)` (recurse over `l`, carrying
-   `a`), and `CasesTactic` on the comparison of `a` with the head of the list:
+   `a`). Its side condition is the one above, proved by hand. Then `CasesTactic` compares `a` with
+   the head of the list:
    - if `a` is at most the head, the answer is `a :: l`;
-   - otherwise, it's the head followed by the recursive result.
+   - otherwise, it is the head followed by the recursive result.
 
-   Each branch picks its output with `UseTactic`, and leaves a proof obligation that this output
-   satisfies `Sorted`. Those obligations are proved with lemmas about `Ordered` and `Perm`.
+   Each branch picks its output with `UseTactic`, which names the output as a Lean value, asks for a
+   program that computes it, and leaves a proof obligation that this output satisfies `Sorted`.
+   Those obligations are proved with lemmas about `Ordered` and `Perm`.
 
 2. **Sorting.** `InsertionSortSolution` recurses over the input with `UnCons`. In the step, the
-   recursive result `res` is a sorted permutation of the tail. So by `RelaxPostTactic` it's enough
-   to produce *some* sorted version of `hd :: res`: an insertion problem. `SplitTactic` feeds
-   `(hd, res)` into it, and `InsertionSolution` is reused as is:
+   recursive result `res` is a sorted permutation of the tail. So by `RelaxPostTactic` it is enough
+   to produce *some* sorted version of `hd :: res`: an insertion problem. `SplitTactic` chains two
+   programs, one computing `(hd, res)` from the step's input and one inserting `hd` into `res`, for
+   which `InsertionSolution` is reused as is:
 
    ```lean
    def InsertionSortSolution : SortingProblem := by
      apply ListRecTactic UnCons
-     · simp
-     · refine UseTactic (fun inp => []) ?_ ?_
+     · simp  -- side condition: trivial, since `Pre` is `True`
+     · -- base case: the empty list sorts to `[]`
+       refine UseTactic (fun inp => []) ?_ ?_
        · apply NilTactic
          simp
        · simp [Sorted, Ordered]
      simp [dup, UnCons]
+     -- step: it is enough to sort `a :: res`, an insertion problem
      refine RelaxPostTactic _ (fun (a, l, res) out => Sorted (a :: res) out) ?_ ?_
      · refine RelaxPreTactic (fun (a, l, res) => Ordered res) (fun _ pre => pre.1) ?_
+       -- compute `(a, res)`, then insert `a` into `res`
        refine SplitTactic (.nat ⊗ .list ⊗ .list) (.nat ⊗ .list) .list (fun (a, l, res) => (a, res)) (fun (a, res) out => Sorted (a :: res) out) ?_ ?_
        · Vpair
          · apply FstTactic
@@ -543,8 +564,9 @@ Insertion sort is derived in two layers:
        · intro (a, res) ⟨s, hs1, hs2⟩
          have : res = s.2.2 := by grind
          exact this ▸ hs1
-       exact InsertionSolution
-     · intro (a, l, res) pre out
+       exact InsertionSolution  -- reuse the insertion derivation as is
+     · -- why that is enough: `res` is a permutation of the tail
+       intro (a, l, res) pre out
        exact (SortedPerm_iff _ _ _ (List.Perm.cons _ pre.2.symm)).mp
    ```
 
@@ -553,16 +575,17 @@ Insertion sort is derived in two layers:
 #eval InsertionSortSolution.code.eval [3, 1, 4, 1, 5, 9, 2, 6]  -- [1, 1, 2, 3, 4, 5, 6, 9]
 ```
 
-Both derivations are guided: the case split, the outputs chosen with `UseTactic`, and the
-reduction of sorting to insertion are all written by hand. `vericode` can't find them, because they
-need a *helper with a precondition* (insertion only works into an ordered list), and the
-specification lemmas about `Ordered` and `Perm` need real proofs. Two related results elsewhere in
-the repository:
-- `MergeSolution` in `HarderProblems.lean` reuses `InsertionSolution` the same way, to merge two
-  sorted lists.
-- In the parametrized language, `vericodeP [insertVal, sorted]` derives insertion sort
-  automatically, but from a *functional* specification (`out = sorted l`, with `sorted` defined by
-  insertion) rather than the relational `Sorted`.
+With `Halve` instead of `UnCons`, the same specification would lead to merge sort; that derivation
+was attempted but is not finished (see [Limitations](#limitations)). Two related results elsewhere
+in the repository:
+- `MergeSolution` in
+  [`HarderProblems.lean`](../DeductiveVericoding/ListLanguage/HarderProblems.lean) reuses
+  `InsertionSolution` the same way, to merge two sorted lists.
+- In the parametrized language, `vericodeP [insertVal, sorted]`
+  ([`InsertionSort_hacky.lean`](../DeductiveVericoding/ListLanguage/Parametrized/InsertionSort_hacky.lean))
+  derives insertion sort with a single search, but from a specification that names its answer
+  (`out = sorted l`, with `sorted` written in Lean as insertion sort), not from the relational
+  `Sorted`.
 
 ## A parametrized variant
 
