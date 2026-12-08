@@ -38,7 +38,7 @@ about `Ordered` or `Perm`, and get an insertion sort that is correct by construc
 
 To get there, we work in a deliberately small setting: a typed functional language over natural
 numbers and lists of natural numbers. It is small enough that every rule can be proved, and rich
-enough to need recursion, case splits and helper functions.
+enough to need recursion and case splitting.
 
 ## The language
 
