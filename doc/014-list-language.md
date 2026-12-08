@@ -1,4 +1,6 @@
-# Deductive vericoding in a small list language
+# From specification to program, one proved step at a time
+
+*Deductive vericoding in a small list language*
 
 See `DeductiveVericoding/ListLanguage/`.
 
