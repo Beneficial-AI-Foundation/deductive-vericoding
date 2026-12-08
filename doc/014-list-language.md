@@ -174,7 +174,7 @@ def IdentityTactic {t : Tpe} {Pre : t.denote → Prop} {Post : t.denote → t.de
   { code := .lam fun k => .var k, correct := h}
 ```
 
-`ConsTactic` (reducing) doesn't finish anything. It turns "produce a list" into "produce a pair
+`ConsTactic` (reducing) does not finish anything. It turns "produce a list" into "produce a pair
 (head, tail)", which is a new, smaller `Impl` goal, and builds `head :: tail` from its solution:
 
 ```lean
