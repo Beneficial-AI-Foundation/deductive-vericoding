@@ -26,7 +26,7 @@ divide-and-conquer induction principles for one sorting specification yields ins
 merge sort and quicksort. What has changed is the tooling: in Lean 4 the language, the prover and
 the search live in one system, with automation strong enough to find many derivations by itself.
 
-Here is where this post is heading. Sorting can be specified by what a sorted output *is*:
+In this project we exhibit a vericoding system, which is rich enough to solve the sorting problem. Formally sorting can be specified by what a sorted output *is*:
 
 ```lean
 def Sorted (inp out : List Nat) : Prop := Ordered out ∧ (List.Perm inp out)
