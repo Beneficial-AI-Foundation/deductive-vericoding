@@ -100,6 +100,9 @@ structure Impl (inTpe outTpe : Tpe) (Pre : inTpe.denote → Prop)
   correct : ∀ inp, Pre inp → Post inp (code.eval inp)
 ```
 
+`Pre` and `Post` are ordinary Lean, so a specification can use any Lean function or lemma, while
+`code` is a program in our small language, which Lean runs with `code.eval`.
+
 Because the proof is part of the value, Lean accepts a solution only if its proof checks. So
 stating a problem means writing down such a type, and solving it means producing a program that is
 verified against it. Sorting, for example, is this problem
