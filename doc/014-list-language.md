@@ -1,5 +1,7 @@
 # Deductive vericoding in a small list language
 
+See `DeductiveVericoding/ListLanguage/`.
+
 ## The idea
 
 There are two ways to get a program that provably meets a specification. One is to *generate* a
