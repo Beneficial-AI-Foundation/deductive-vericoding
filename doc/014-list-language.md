@@ -1,7 +1,5 @@
 # Deductive vericoding in a small list language
 
-See `DeductiveVericoding/ListLanguage/`.
-
 ## The idea
 
 Language models now write code faster than anyone can review it. *Vericoding*
@@ -42,14 +40,26 @@ enough to need recursion, case splits and helper functions.
 
 ## The language
 
-The programs live in a small, made-up programming language (`Basic.lean`). Its types are `unit`,
-`bool`, `nat`, `list` (lists of naturals), pairs `s ⊗ t`, and functions `s ⇒ t`. Terms are
-what you would expect: numbers, `true`/`false`, a comparison `le`, `if … then … else`, pairs with
-their projections, and lambda and application. Lists have two constructors, `nil` and `cons`.
+That setting is a **domain-specific language (DSL)**: a small programming language that we define
+inside Lean just for this demo. The code is in
+[`DeductiveVericoding/ListLanguage/`](../DeductiveVericoding/ListLanguage/), and the language
+itself in [`Basic.lean`](../DeductiveVericoding/ListLanguage/Basic.lean). Why not write plain Lean
+functions? Because we want to control what a program may contain. A DSL program is a syntax tree
+built only from the constructs listed below, so the search can only produce programs made of them,
+and we can print, inspect and translate what it produces. Keeping the language small also keeps
+the rules few enough to prove every one.
 
-Types of the language are just data (an inductive type `Tpe`). `Tpe.denote` maps each of them to
-the Lean type its values live in, so that specifications can talk about inputs and outputs using
-ordinary Lean functions and lemmas (`List.reverse`, `List.Perm`, `≤`, …):
+The DSL's types are `unit`, `bool`, `nat`, `list` (lists of natural numbers only), pairs `s ⊗ t`
+and functions `s ⇒ t`. Its terms are numbers, `true`/`false`, the comparison `le`,
+`if … then … else`, pairs and their projections, lambda and application, the list constructors
+`nil` and `cons` together with `head` and `tail`, and a single recursion construct, `listRec`
+(see [Recursion](#recursion)). That is all. There is no general recursion, so every program
+terminates, and there is no arithmetic, so numbers can be compared but never added.
+[Limitations](#limitations) shows what these restrictions rule out.
+
+Types are data too (an inductive type `Tpe`), and `Tpe.denote` maps each one to the Lean type its
+values live in. The DSL's own symbols `⊗` and `⇒` keep its types apart from Lean's `×` and `→`,
+which are what they denote:
 
 ```lean
 abbrev Tpe.denote : Tpe → Type
@@ -61,9 +71,10 @@ abbrev Tpe.denote : Tpe → Type
   | t ⇒ u => t.denote → u.denote
 ```
 
-The language's own symbols `⊗` and `⇒` keep its types apart from Lean's `×` and `→`, which are
-what they denote. A program of type `t` evaluates to a value of type `t.denote`: a program of type
-`list ⇒ list` evaluates to an actual Lean function `List Nat → List Nat`.
+So a DSL program of type `t` evaluates to a Lean value of type `t.denote`: a program of type
+`list ⇒ list` evaluates to an actual Lean function `List Nat → List Nat`. This is what lets
+specifications be ordinary Lean, written with ordinary functions and lemmas (`List.reverse`,
+`List.Perm`, `≤`, …).
 
 ## Problems and combinators
 
