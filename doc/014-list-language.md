@@ -569,36 +569,48 @@ programs below are simplified by hand.
 
 ## Relational specifications
 
-Every specification in `Problems.lean` *names* its answer (`out = l.reverse`). The interesting
-problems don't (`HarderProblems.lean`):
+So far, every specification in [`Problems.lean`](../DeductiveVericoding/ListLanguage/Problems.lean)
+has named its answer: `out = l.reverse` already says *which* list to return, using a Lean function,
+so a derivation only has to rebuild that function in our language. Most real specifications are
+different. They describe what a correct output looks like, not which output it is. Sorting is the
+standard example: the output must be in order and a rearrangement of the input, and nothing says
+how to get there. Such *relational* specifications relate the input and the output without naming
+the output, and they are where a derivation has to invent something the specification never
+mentions, such as a test or a branch. Solving them takes two more abilities in `vericode`, which is
+why they come after it.
+
+Take filtering: keep the elements of `l` that are at most `a`
+([`HarderProblems.lean`](../DeductiveVericoding/ListLanguage/HarderProblems.lean)):
 
 ```lean
 def FilterSpec : Nat × List Nat → List Nat → Prop := fun (a, l) out =>
   out.Sublist l ∧ (∀ x ∈ out, x ≤ a) ∧ (∀ x ∈ l, x ≤ a → x ∈ out)
 ```
 
-This specification admits several outputs, and it never mentions the comparison `b ≤ a` that the
-program needs. The search gets two more capabilities for this:
+The specification says three things: `out` keeps elements of `l` in their order (`Sublist`), every
+element of `out` is at most `a`, and every element of `l` that is at most `a` appears in `out`. It
+never mentions the comparison `b ≤ a` that the program needs. The search gets two more
+capabilities for this:
 
-- **`relaxPost` with user lemmas.** `vericode [l₁, …]` takes facts *about the specification*. Each
-  lemma is used in one of two ways:
-  - as a rewrite: an `Iff` whose side conditions are discharged from the precondition;
-  - backwards, as an implication: its conclusion is matched against the postcondition, the
-    hypotheses that follow from the precondition are discharged, and the rest become the new
-    postcondition.
+- **`relaxPost` with user lemmas.** `vericode [l₁, …]` takes facts *about the specification*.
+  `relaxPost`, the search's front-end for `RelaxPostTactic`, uses each lemma in one of two ways:
+  - as a rewrite, if the lemma is an equation or an "if and only if";
+  - backwards, as an implication: its conclusion is matched against the postcondition, and
+    whatever the precondition cannot supply becomes the new postcondition.
 
-  For Filter the lemmas are:
+  For Filter, one of the lemmas says: if `res` is a correct answer for `l` and `b ≤ a`, then
+  `b :: res` is a correct answer for `b :: l`:
 
   ```lean
   theorem FilterSpec_keep (a b : Nat) (l res out : List Nat) (hres : FilterSpec (a, l) res)
       (hb : b ≤ a) (h : out = b :: res) : FilterSpec (a, b :: l) out
   ```
 
-  and `relaxPost` turns the step goal `FilterSpec (a, b :: l) out` into `out = b :: res`. It gets
-  `res` from the precondition and `b ≤ a` from the branch condition.
+  `relaxPost` uses it backwards and turns the step goal `FilterSpec (a, b :: l) out` into
+  `out = b :: res`. It gets `res` from the precondition and `b ≤ a` from the branch condition.
 
 - **`natCases` invents the case split.** The only decisions the language can make are comparisons
-  of numbers. So at a goal whose output the postcondition doesn't determine, `natCases` offers one
+  of numbers. So at a goal whose output the postcondition does not determine, `natCases` offers one
   `CasesTactic` per comparison of two `.nat` values in the input, and the search picks one. The
   candidates are restricted to comparisons with the element currently being processed.
 
@@ -617,18 +629,20 @@ b :: res else res)`:
 ```
 
 The lemmas say nothing about *how* to compute the answer. They are true facts about the
-specification, and the program falls out of the search. All 13 problems in `HarderProblems.lean`
-are solved:
+specification, and the program falls out of the search. When a specification allows many outputs,
+the search returns one of them: for "any rearrangement of `l`" (Perm below), it finds the identity.
+All 13 problems in `HarderProblems.lean` are solved. Most take a single `vericode [lemmas]` call.
+Two are *guided*: written by hand with combinators, with `vericode` closing the smaller goals.
 
 | Problem | Output | How |
 |---|---|---|
-| Witness, Cmp, UB, Order | a number, boolean or pair from two numbers | `vericode [lemmas]` |
+| Witness, Cmp, UB, Order | one of two numbers; a comparison; an upper bound of two numbers; the pair in order | `vericode [lemmas]` |
 | Perm | any permutation (the identity is found) | `vericode [perm_of_eq]` |
 | Append (relational) | `a :: l` reordered with `a` last | `vericode [lemmas]` |
 | Filter, Partition | sub-list / pair of lists | `vericode [lemmas]` |
 | MaxList, Min, AllLE | folds into `.nat` / `.bool` | `vericode [lemmas]` |
 | MinMax | min and max in one pass | guided: the two comparisons are given |
-| Merge (of sorted lists) | sorted merge | guided: reuses `InsertionSolution` |
+| Merge (of sorted lists) | sorted merge, by inserting each element of the second list (quadratic, not the usual linear merge) | guided: reuses `InsertionSolution` (see [Limitations](#limitations)) |
 
 Some sample runs:
 
@@ -637,6 +651,9 @@ Some sample runs:
 #eval OrderSolution.code.eval (7, 2)              -- (2, 7)
 #eval MinMaxSolution.code.eval (4, [7,1,9])       -- (1, 9)
 ```
+
+Sorting is the relational specification this post has been heading for. Its derivation is guided
+too, and the [next section](#sorting) walks through it.
 
 ## Sorting
 
