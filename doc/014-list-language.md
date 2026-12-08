@@ -80,8 +80,18 @@ specifications be ordinary Lean, written with ordinary functions and lemmas (`Li
 
 ## Problems and combinators
 
-A **problem** is a type `Impl I O Pre Post`, and a solution is a program from `I` to `O` together
-with a proof that it maps inputs satisfying `Pre` to outputs satisfying `Post`:
+Most code comes with a contract, even if it lives only in the documentation: what the code may
+assume about its input, and what it promises about its output. Here the contract *is* the problem.
+A **problem** is a Lean type `Impl inTpe outTpe Pre Post` (`Impl` for implementation) with four
+parameters:
+
+- `inTpe` and `outTpe`: the input and output types of the program we want;
+- `Pre`, the **precondition**: what we may assume about the input;
+- `Post`, the **postcondition**: what the output must satisfy, given the input.
+
+A **solution** is a value of that type. It has two fields: `code`, a program from `inTpe` to
+`outTpe`, and `correct`, a proof that on every input satisfying `Pre`, running `code` gives an
+output satisfying `Post`:
 
 ```lean
 structure Impl (inTpe outTpe : Tpe) (Pre : inTpe.denote → Prop)
@@ -90,20 +100,58 @@ structure Impl (inTpe outTpe : Tpe) (Pre : inTpe.denote → Prop)
   correct : ∀ inp, Pre inp → Post inp (code.eval inp)
 ```
 
-Stating a problem means writing down such a type. The simplest kind of problem names its answer
-outright, e.g. "return the list `[1, 2, 3]`" (`Problems.lean`):
+Because the proof is part of the value, Lean accepts a solution only if its proof checks. So
+stating a problem means writing down such a type, and solving it means producing a program that is
+verified against it. Sorting, for example, is this problem
+([`InsertionSort.lean`](../DeductiveVericoding/ListLanguage/InsertionSort.lean)):
+
+```lean
+abbrev SortingProblem := Impl .list .list (fun _ => True) (fun inp out => Sorted inp out)
+```
+
+Any list is a valid input (`Pre` is `True`), and the output must be sorted: in order, and a
+rearrangement of the input. Other problems do assume something. Inserting a number into a list, as
+insertion sort does, may assume that the list is already in order, and the precondition says so.
+
+The simplest kind of problem names its answer outright, e.g. "return the list `[1, 2, 3]`"
+([`Problems.lean`](../DeductiveVericoding/ListLanguage/Problems.lean)):
 
 ```lean
 abbrev List123Problem := Impl .unit .list (fun _ => True) (fun _ out => out = [1,2,3])
 ```
 
+It takes no input (`unit`), assumes nothing (`True`), and asks for an output equal to `[1, 2, 3]`.
+
 ### Combinators
 
-A **combinator** (`Tactics.lean`) is a Lean function that builds an `Impl` from smaller `Impl`s.
-It's a refinement rule with its proof built in, so `apply`-ing it turns one goal into a few simpler
-ones. Three small examples:
+How do we find a solution without writing it out by hand? The way a programmer designs top-down,
+an approach known as *stepwise refinement*: split the task into smaller tasks ("to build a list,
+build its head and its tail") until each one is easy. Each such step is a **combinator**
+([`Tactics.lean`](../DeductiveVericoding/ListLanguage/Tactics.lean)): a refinement rule with its
+proof built in, which says how to solve a problem given solutions to simpler ones.
 
-`NilTactic` returns the empty list. Its only requirement is a plain logical fact: the empty list
+In Lean, the problem still to be solved is the **goal**. Using a combinator (Lean's `apply`)
+replaces the goal with the combinator's arguments. Some combinators *close* the goal: they produce
+the code directly and leave only an **obligation**, a logical fact about the specification with no
+code in it. Others *reduce* the goal to smaller problems. A third kind *relaxes* the goal: it
+changes the specification but not the code.
+
+Why build programs this way?
+
+- **Code and proof grow together.** Each combinator carries its own correctness proof, so every
+  step adds a piece of the program and the matching piece of the proof, and the finished program
+  needs no separate verification.
+- **You always see what is left.** After each step, the open goals say exactly what remains to be
+  built.
+- **The steps can be searched for.** A derivation is a sequence of choices from a small set of
+  rules, which a machine can explore (see the end of the example below).
+
+In the code, combinators are named `…Tactic`, because they are used the way Lean's tactics are:
+`apply NilTactic`. To read a definition, treat its signature as the rule: the arguments are what
+you still have to provide, and the result type is the problem it solves. The `code :=` line is the
+piece of program it adds, and can be skimmed. Three small examples:
+
+`NilTactic` (closing) returns the empty list. Its only requirement is an obligation: the empty list
 satisfies the postcondition.
 
 ```lean
@@ -113,7 +161,7 @@ def NilTactic {t : Tpe} {Pre : t.denote → Prop} {Post : t.denote → List Nat 
   {code := .lam fun _ => .nil, correct := h}
 ```
 
-`IdentityTactic` returns the input unchanged, provided the input itself satisfies the
+`IdentityTactic` (closing) returns the input unchanged, provided the input itself satisfies the
 postcondition.
 
 ```lean
@@ -123,8 +171,8 @@ def IdentityTactic {t : Tpe} {Pre : t.denote → Prop} {Post : t.denote → t.de
   { code := .lam fun k => .var k, correct := h}
 ```
 
-`ConsTactic` doesn't finish anything. It turns "produce a list" into "produce a pair (head, tail)",
-which is a new, smaller `Impl` goal, and builds `head :: tail` from its solution:
+`ConsTactic` (reducing) doesn't finish anything. It turns "produce a list" into "produce a pair
+(head, tail)", which is a new, smaller `Impl` goal, and builds `head :: tail` from its solution:
 
 ```lean
 def ConsTactic {t : Tpe} {Pre : t.denote → Prop} {Post : t.denote → List Nat → Prop}
@@ -136,16 +184,20 @@ def ConsTactic {t : Tpe} {Pre : t.denote → Prop} {Post : t.denote → List Nat
 ```
 
 The others follow the same pattern. The ones used below are:
-- `NumTactic n`, which returns a constant;
-- `Vpair`, which splits a pair-valued goal into one goal per component;
-- `FstTactic`/`SndTactic`, which take a component of the input;
-- `CasesTactic`, which produces an `if`;
-- `RelaxPostTactic`/`RelaxPreTactic`, which change the specification instead of the code.
+- `NumTactic n` (closing), which returns the constant `n`;
+- `PairTactic` (reducing), which splits a pair-valued goal into one goal per component. We apply it
+  with `Vpair`, a Lean tactic that works out `PairTactic`'s arguments from the goal;
+- `FstTactic`/`SndTactic` (reducing), which produce a value by producing a pair and keeping its
+  first or second component. Followed by `IdentityTactic`, they take a component of the input;
+- `CasesTactic` (reducing), which produces an `if`;
+- `RelaxPostTactic`/`RelaxPreTactic` (relaxing), which change the specification instead of the
+  code.
 
 ### Example: three ways to solve `List123Problem`
 
 **By hand.** A solution can be written directly, as a program together with its proof. Here the
-proof is just `rfl`, because the program evaluates to `[1, 2, 3]` by computation (`Solutions.lean`):
+proof is just `rfl`, because the program evaluates to `[1, 2, 3]` by computation
+([`Solutions.lean`](../DeductiveVericoding/ListLanguage/Solutions.lean)):
 
 ```lean
 def List123Solution : List123Problem := {
@@ -163,7 +215,8 @@ asks for a head and a tail:
     | (x, xs) => x :: xs = [1, 2, 3]
 ```
 
-`Vpair` splits that pair goal into one goal per component:
+In words (`⊢` marks a goal): from no input, build a pair `(x, xs)` such that
+`x :: xs = [1, 2, 3]`. `Vpair` splits that pair goal into one goal per component:
 
 ```
 ⊢ Impl unit nat  (fun x => True) fun inp o₁ => o₁ = 1
@@ -192,15 +245,15 @@ def List123Solution' : List123Problem := by
         simp
 ```
 
-The program is assembled by the combinators and its correctness proof comes with it; nobody wrote
-either down:
+The combinators assemble the program, and its correctness proof comes with it. Nobody wrote the
+program text or its proof:
 
 ```
 #eval List123Solution'.code.eval ()   -- [1, 2, 3]
 ```
 
-**By search.** Every step above was "`apply` some combinator, then prove a small obligation", so the
-derivation can be searched for. `vericode`, described below, finds it on its own:
+**By search.** Every step above was "`apply` some combinator, then prove a small obligation".
+`vericode`, described below, searches for such steps and finds this derivation on its own:
 
 ```lean
 def List123Solution'' : List123Problem := by vericode
