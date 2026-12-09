@@ -771,6 +771,8 @@ language. Its `.listRec` becomes `listRec` with the `UnCons` recursor, and the t
 to preserve meaning (`toList'_eval`), so `toImpl` turns a solved parametrized problem into a genuine
 `ListLanguage.Impl`.
 
+This is a proof of concept for an important idea. One can think of this translation as a functor taking specifications in one language to another, then taking programs in the second language and translating them back to the first language. This is important since the shape of a language informs the kinds of programs one may write in that language. The vericoding approach might find different algorithms depending on the structure of the language (for example insertion sort is much easier to derive than merge sort in this DSL). Therefore translating between languages is an important feature that lets us exploit various inherent structures of the specifications. 
+
 ## Limitations
 
 - **Sorting is guided.** `vericode` cannot derive insertion sort from `Sorted` on its own yet (see
