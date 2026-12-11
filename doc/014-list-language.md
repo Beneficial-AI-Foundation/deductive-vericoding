@@ -20,7 +20,15 @@ each step is a small, local fact. We call this **deductive vericoding**. A searc
 can fail to find one, but it can never return a wrong program.
 
 The idea is not new: deductive program synthesis goes back to
-[Manna and Waldinger (1980)](https://doi.org/10.1145/357084.357090). In an earlier Coq
+[Manna and Waldinger (1980)](https://doi.org/10.1145/357084.357090). A related line of work at the
+Kestrel Institute refines specifications into code by correctness-preserving transformations:
+KIDS ([Smith, 1990](https://doi.org/10.1109/32.58788)) and its successor Specware
+([Srinivas and Jüllig, 1995](https://doi.org/10.1007/3-540-60117-1_22)), which treats
+specifications and refinements as a category, an idea we take up in
+[`DoubleCodable.lean`](../DeductiveVericoding/CategoryTheory/DoubleCodable.lean). Kestrel's APT
+toolkit now does the same inside the ACL2 theorem prover, where each transformation step comes
+with a proof that the new program is equivalent to the old one
+([Coglio, Kaufmann and Smith, 2017](https://doi.org/10.4204/EPTCS.249.5)). In an earlier Coq
 formalization ([Lim, 2022, Appendix A](jin-xing-lim-thesis.pdf)), choosing different
 divide-and-conquer induction principles for one sorting specification yields insertion sort,
 merge sort and quicksort. What has changed is the tooling: in Lean 4 the language, the prover and
@@ -253,6 +261,12 @@ program text or its proof:
 
 ```
 #eval List123Solution'.code.eval ()   -- [1, 2, 3]
+```
+
+Due to the nature of the stepwise derivation, the program is quite long and incomprehensible. In future work one could compress these generated programs while preserving correctness.
+
+```
+#eval ListLanguage.Trm.pretty List123Solution'.code -- "(λ x0 : Unit => (λ x1 : Unit => ((λ x2 : Unit => 1)(x1), (λ x3 : Unit => (λ x4 : Unit => ((λ x5 : Unit => 2)(x4), (λ x6 : Unit => (λ x7 : Unit => ((λ x8 : Unit => 3)(x7), (λ x9 : Unit => [])(x7)))(x6).1 :: (λ x10 : Unit => ((λ x11 : Unit => 3)(x10), (λ x12 : Unit => [])(x10)))(x6).2)(x4)))(x3).1 :: (λ x13 : Unit => ((λ x14 : Unit => 2)(x13), (λ x15 : Unit => (λ x16 : Unit => ((λ x17 : Unit => 3)(x16), (λ x18 : Unit => [])(x16)))(x15).1 :: (λ x19 : Unit => ((λ x20 : Unit => 3)(x19), (λ x21 : Unit => [])(x19)))(x15).2)(x13)))(x3).2)(x1)))(x0).1 :: (λ x22 : Unit => ((λ x23 : Unit => 1)(x22), (λ x24 : Unit => (λ x25 : Unit => ((λ x26 : Unit => 2)(x25), (λ x27 : Unit => (λ x28 : Unit => ((λ x29 : Unit => 3)(x28), (λ x30 : Unit => [])(x28)))(x27).1 :: (λ x31 : Unit => ((λ x32 : Unit => 3)(x31), (λ x33 : Unit => [])(x31)))(x27).2)(x25)))(x24).1 :: (λ x34 : Unit => ((λ x35 : Unit => 2)(x34), (λ x36 : Unit => (λ x37 : Unit => ((λ x38 : Unit => 3)(x37), (λ x39 : Unit => [])(x37)))(x36).1 :: (λ x40 : Unit => ((λ x41 : Unit => 3)(x40), (λ x42 : Unit => [])(x40)))(x36).2)(x34)))(x24).2)(x22)))(x0).2)"
 ```
 
 **By search.** Every step above was "`apply` some combinator, then prove a small obligation".
@@ -795,6 +809,32 @@ This is a proof of concept for an important idea. One can think of this translat
   combinator), folds that return functions (no combinator applies a function taken from the
   input), and arithmetic (the language has none).
 - **The output is unsimplified.** There is no simplifier for the synthesized terms yet.
+
+## Conclusion
+
+We built a small typed list language inside Lean, together with a set of combinators. Each
+combinator is a refinement rule proved correct once, so any program built from them is correct by
+construction. Derivations can be done by hand or found by `vericode`. The search solves the
+problems that name their answer, such as append, reverse and concatenation, and, given true facts
+about the specification, most of the relational ones, such as filter and partition. Sorting, the main example,
+is derived from the one-line relational specification `Sorted` as an insertion sort. The
+derivation is guided, but every step in it is a proved combinator.
+
+Some directions for future work include
+
+- **Sorting without guidance.** This needs three things the search does not have yet: inventing
+  helpers that come with a precondition, as insertion does; a case split on whether a list is empty,
+  to discharge side conditions like "the tail of an ordered list is ordered"; and better automation
+  for the facts about `Ordered` and `Perm`.
+- **Other recursion schemes.** Finishing a merge-sort derivation with `Halve`, and letting the
+  search choose the recursor, so that different choices can lead to different algorithms for the
+  same specification.
+- **A richer language.** Equality tests, emptiness tests and arithmetic would bring the remaining
+  frontier problems within reach.
+- **Better programs.** A simplifier for the synthesized terms, and some way to prefer efficient
+  derivations over merely correct ones.
+- **Translations between languages.** Extending the verified translation beyond `UnCons`, so a
+  problem can be solved in whichever language makes its derivation easiest.
 
 ## Where to look
 
