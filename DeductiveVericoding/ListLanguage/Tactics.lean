@@ -51,7 +51,8 @@ def ContradictionTactic {s t : Tpe} {Pre : t.denote → Prop} {Post : t.denote �
 def ConsTactic {t : Tpe} {Pre : t.denote → Prop} {Post : t.denote → List Nat → Prop}
   (impl : Impl t (.nat ⊗ .list) Pre (fun inp ⟨x, xs⟩ => Post inp (x :: xs))) :
     Impl t .list Pre Post :=
-  { code := .lam fun k => .cons (.fst (.app impl.code (.var k))) (.snd (.app impl.code (.var k)))
+  { code := .lam fun k => .app (.lam fun p => .cons (.fst (.var p)) (.snd (.var p)))
+                                (.app impl.code (.var k))
     correct := impl.correct
   }
 
@@ -59,7 +60,8 @@ def ConsTactic {t : Tpe} {Pre : t.denote → Prop} {Post : t.denote → List Nat
 def LETactic {t : Tpe} {Pre : t.denote → Prop} {Post : t.denote → Bool → Prop}
   (impl : Impl t (.nat ⊗ .nat) Pre (fun inp ⟨x, y⟩ => Post inp (Nat.ble x y))) :
     Impl t .bool Pre Post :=
-  { code := .lam fun k => .le (.fst (.app impl.code (.var k))) (.snd (.app impl.code (.var k)))
+  { code := .lam fun k => .app (.lam fun p => .le (.fst (.var p)) (.snd (.var p)))
+                                (.app impl.code (.var k))
     correct := impl.correct
   }
 
