@@ -385,6 +385,86 @@ def Trm'.eval : {t : Tpe} → Trm' Tpe.denote t → t.denote
 def Trm.eval {t : Tpe} (e : Trm t) : t.denote :=
   (e (rep := Tpe.denote)).eval
 
+/-! ## Smart constructors
+
+Combinators build a program from the code of their sub-programs. Doing that naively leaves
+administrative redexes `(λ x => body)(k)` and projections of literal pairs `(a, b).1` in the
+result. The smart constructors below perform these reductions while the term is being built, and
+each comes with a lemma showing that evaluation is unchanged. -/
+
+/-- Apply a term to a variable, beta-reducing on the spot if the term is a lambda. This is easy in
+    PHOAS: the body of `.lam f` is the Lean function `f`, so `f k` is the reduced term. -/
+def Trm'.appVar {rep : Tpe → Type} {t u : Tpe} : Trm' rep (t ⇒ u) → rep t → Trm' rep u
+  | .lam f, k => f k
+  | e, k => .app e (.var k)
+
+@[simp] theorem Trm'.appVar_eval {t u : Tpe} (e : Trm' Tpe.denote (t ⇒ u)) (k : t.denote) :
+    (e.appVar k).eval = e.eval k := by
+  cases e <;> rfl
+
+/-- The two components of a term, if it is a literal pair. -/
+def Trm'.asPair? {rep : Tpe → Type} {t u : Tpe} : Trm' rep (t ⊗ u) → Option (Trm' rep t × Trm' rep u)
+  | .mkPair a b => some (a, b)
+  | _ => none
+
+theorem Trm'.eval_of_asPair? {t u : Tpe} {e : Trm' Tpe.denote (t ⊗ u)} {a b}
+    (h : e.asPair? = some (a, b)) : e.eval = (a.eval, b.eval) := by
+  cases e <;> simp_all [Trm'.asPair?, Trm'.eval]
+
+/-- Combine the two components of a pair-valued term with a binary constructor `g`. A literal pair
+    `(a, b)` gives `g a b`; otherwise the pair is computed once and bound to a variable, so that
+    `e` is not duplicated. -/
+def Trm'.elimPair {rep : Tpe → Type} {t u v : Tpe} (g : Trm' rep t → Trm' rep u → Trm' rep v)
+    (e : Trm' rep (t ⊗ u)) : Trm' rep v :=
+  match e.asPair? with
+  | some (a, b) => g a b
+  | none => .app (.lam fun p => g (.fst (.var p)) (.snd (.var p))) e
+
+/-- `elimPair` evaluates like `g` applied to the two projections, provided `g` is compositional
+    (its value only depends on the values of its arguments), as `.cons` and `.le` are. -/
+theorem Trm'.elimPair_eval {t u v : Tpe}
+    (g : Trm' Tpe.denote t → Trm' Tpe.denote u → Trm' Tpe.denote v)
+    (G : t.denote → u.denote → v.denote) (hg : ∀ a b, (g a b).eval = G a.eval b.eval)
+    (e : Trm' Tpe.denote (t ⊗ u)) : (Trm'.elimPair g e).eval = G e.eval.1 e.eval.2 := by
+  unfold Trm'.elimPair
+  split
+  · next a b h => rw [hg, Trm'.eval_of_asPair? h]
+  · simp [Trm'.eval, hg]
+
+@[simp] theorem Trm'.elimPair_cons_eval (e : Trm' Tpe.denote (.nat ⊗ .list)) :
+    (Trm'.elimPair .cons e).eval = e.eval.1 :: e.eval.2 :=
+  Trm'.elimPair_eval _ (t := .nat) (u := .list) (v := .list) List.cons (fun _ _ => rfl) e
+
+@[simp] theorem Trm'.elimPair_le_eval (e : Trm' Tpe.denote (.nat ⊗ .nat)) :
+    (Trm'.elimPair .le e).eval = Nat.ble e.eval.1 e.eval.2 :=
+  Trm'.elimPair_eval _ (t := .nat) (u := .nat) (v := .bool) Nat.ble (fun _ _ => rfl) e
+
+/-- `.fst`, reducing `(a, b).1` to `a`. -/
+def Trm'.fst' {rep : Tpe → Type} {t u : Tpe} (e : Trm' rep (t ⊗ u)) : Trm' rep t :=
+  match e.asPair? with
+  | some (a, _) => a
+  | none => .fst e
+
+@[simp] theorem Trm'.fst'_eval {t u : Tpe} (e : Trm' Tpe.denote (t ⊗ u)) :
+    e.fst'.eval = e.eval.1 := by
+  unfold Trm'.fst'
+  split
+  · next h => rw [Trm'.eval_of_asPair? h]
+  · rfl
+
+/-- `.snd`, reducing `(a, b).2` to `b`. -/
+def Trm'.snd' {rep : Tpe → Type} {t u : Tpe} (e : Trm' rep (t ⊗ u)) : Trm' rep u :=
+  match e.asPair? with
+  | some (_, b) => b
+  | none => .snd e
+
+@[simp] theorem Trm'.snd'_eval {t u : Tpe} (e : Trm' Tpe.denote (t ⊗ u)) :
+    e.snd'.eval = e.eval.2 := by
+  unfold Trm'.snd'
+  split
+  · next h => rw [Trm'.eval_of_asPair? h]
+  · rfl
+
 /-! ## Impl -/
 
 /-- General implementation structure with embedded correctness proof.
