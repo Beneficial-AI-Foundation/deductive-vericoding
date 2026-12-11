@@ -1,5 +1,6 @@
 import DeductiveVericoding.ListLanguage.Basic
 import Lean
+import Mathlib.Tactic
 
 /- # TACTICS : Here we have a collection of vericoding tactics-/
 
@@ -48,18 +49,20 @@ def ContradictionTactic {s t : Tpe} {Pre : t.denote → Prop} {Post : t.denote �
 
 /- reduces a list problem to a pair problem -/
 def ConsTactic {t : Tpe} {Pre : t.denote → Prop} {Post : t.denote → List Nat → Prop}
-  (impl : Impl t (.pair .nat .list) Pre (fun inp ⟨x, xs⟩ => Post inp (x :: xs))) :
+  (impl : Impl t (.nat ⊗ .list) Pre (fun inp ⟨x, xs⟩ => Post inp (x :: xs))) :
     Impl t .list Pre Post :=
-  { code := .lam fun k => .cons (.fst (.app impl.code (.var k))) (.snd (.app impl.code (.var k)))
-    correct := impl.correct
+  { code := .lam fun k => .elimPair .cons (impl.code.appVar k)
+    correct inp pre := by
+      simpa [Trm.eval, Trm'.eval] using impl.correct inp pre
   }
 
 /- reduces a boolean comparison to a pair problem -/
 def LETactic {t : Tpe} {Pre : t.denote → Prop} {Post : t.denote → Bool → Prop}
-  (impl : Impl t (.pair .nat .nat) Pre (fun inp ⟨x, y⟩ => Post inp (Nat.ble x y))) :
+  (impl : Impl t (.nat ⊗ .nat) Pre (fun inp ⟨x, y⟩ => Post inp (Nat.ble x y))) :
     Impl t .bool Pre Post :=
-  { code := .lam fun k => .le (.fst (.app impl.code (.var k))) (.snd (.app impl.code (.var k)))
-    correct := impl.correct
+  { code := .lam fun k => .elimPair .le (impl.code.appVar k)
+    correct inp pre := by
+      simpa [Trm.eval, Trm'.eval] using impl.correct inp pre
   }
 
 /- reduces a pair problem to two independent impls-/
@@ -67,86 +70,93 @@ def PairTactic {s t u : Tpe} {Pre : s.denote → Prop}
   (Post1 :  s.denote → t.denote → Prop) (Post2 :  s.denote → u.denote → Prop)
   (impl1 : Impl s t Pre Post1)
   (impl2 : Impl s u Pre Post2) :
-    Impl s (.pair t u) Pre (fun inp out => Post1 inp out.1 ∧ Post2 inp out.2) :=
-  { code := .lam fun k => .mkPair (.app impl1.code (.var k)) (.app impl2.code (.var k))
-    correct inp pre := ⟨impl1.correct inp pre, impl2.correct inp pre⟩
+    Impl s (t ⊗ u) Pre (fun inp out => Post1 inp out.1 ∧ Post2 inp out.2) :=
+  { code := .lam fun k => .mkPair (impl1.code.appVar k) (impl2.code.appVar k)
+    correct inp pre := by
+      simpa [Trm.eval, Trm'.eval] using ⟨impl1.correct inp pre, impl2.correct inp pre⟩
   }
 
 def FstTactic {s t u : Tpe} {Pre : s.denote → Prop} {Post : s.denote → t.denote → Prop}
-  (impl : Impl s (.pair t u) Pre (fun inp out => Post inp out.1)) :
+  (impl : Impl s (t ⊗ u) Pre (fun inp out => Post inp out.1)) :
     Impl s t Pre Post :=
-  { code := .lam fun k => .fst (.app impl.code (.var k)), correct := impl.correct }
+  { code := .lam fun k => (impl.code.appVar k).fst'
+    correct inp pre := by simpa [Trm.eval, Trm'.eval] using impl.correct inp pre }
 
 /- TODO: write Fst' and Snd' with stronger reduction-/
 
 def SndTactic {s t u : Tpe} {Pre : s.denote → Prop} {Post : s.denote → u.denote → Prop}
-  (impl : Impl s (.pair t u) Pre (fun inp out => Post inp out.2)) :
+  (impl : Impl s (t ⊗ u) Pre (fun inp out => Post inp out.2)) :
     Impl s u Pre Post :=
-  { code := .lam fun k => .snd (.app impl.code (.var k)), correct := impl.correct }
+  { code := .lam fun k => (impl.code.appVar k).snd'
+    correct inp pre := by simpa [Trm.eval, Trm'.eval] using impl.correct inp pre }
 
 --should be scrapped at some point
 def SwapTactic {s t u : Tpe} {Pre : s.denote × t.denote → Prop} {Post : s.denote × t.denote → u.denote → Prop}
-  (impl : Impl (.pair t s) u (fun ⟨x, y⟩ => Pre ⟨y, x⟩) (fun ⟨x, y⟩ out => Post ⟨y, x⟩ out)) :
-    Impl (.pair s t) u Pre Post :=
+  (impl : Impl (t ⊗ s) u (fun ⟨x, y⟩ => Pre ⟨y, x⟩) (fun ⟨x, y⟩ out => Post ⟨y, x⟩ out)) :
+    Impl (s ⊗ t) u Pre Post :=
   { code := .lam fun k => .app impl.code (.mkPair (.snd (.var k)) (.fst (.var k))),
     correct inp pre := impl.correct ⟨inp.2, inp.1⟩ pre }
 
+--should be scrapped
+
+def AssocTactic {s t u v : Tpe} {Pre : v.denote × s.denote × t.denote → Prop} {Post : v.denote × s.denote × t.denote → u.denote → Prop}
+  (impl : Impl ((v ⊗ s) ⊗ t) u (fun ⟨⟨x, y⟩, z⟩ => Pre ⟨x, y, z⟩) (fun ⟨⟨x, y⟩, z⟩ out => Post ⟨x, y, z⟩ out)) :
+    Impl (v ⊗ s ⊗ t) u Pre Post :=
+  { code := .lam fun k => .app impl.code <| .mkPair (.mkPair  (.fst (.var k)) (.fst (.snd (.var k)))) (.snd (.snd (.var k))),
+    correct inp pre := impl.correct ⟨⟨inp.1, inp.2.1⟩, inp.2.2⟩ pre }
+
+/- a tactic for eliminating Unit tpe from the input-/
+def ElimUnitTactic {t s: Tpe} {Pre : Unit × t.denote → Prop} {Post : Unit × t.denote → s.denote → Prop}
+  (impl : Impl t s (fun inp => Pre ((), inp)) (fun inp out => Post ((), inp) out)) :
+    Impl (.unit ⊗ t) s Pre Post :=
+  { code := .lam fun k => .app impl.code (.snd (.var k)), correct inp pre := impl.correct inp.2 pre }
+
 /-Recursion Tactics-/
 
-def ListRecTactic {s t : Tpe} {Pre : t.denote × List Nat → Prop} {Post : t.denote × List Nat → s.denote → Prop}
-  (h : ∀ p, ∀ x, ∀ xs, Pre ⟨p, (x :: xs)⟩ → Pre ⟨p, xs⟩)
-  (base : Impl t s (fun inp ↦ Pre ⟨inp, []⟩) (fun p out ↦ Post (p, []) out))
-  (step : Impl (.pair t (.pair s (.pair .nat .list))) s (fun (p, (res, (x, xs))) ↦ Post (p, xs) res ∧ Pre (p, x :: xs)) (fun (p, (_, (x, xs))) out ↦ Post (p, (x :: xs)) out)) :
-    Impl (.pair t .list) s Pre Post :=
-  { code := .listRec base.code step.code
-    correct inp pre := by
-      obtain ⟨par, l⟩ := inp
-      induction l with
-      | nil => exact base.correct par (by trivial)
-      | cons x xs ih => exact step.correct ⟨_ ,⟨_, ⟨x, xs⟩⟩⟩ ⟨ih <| h par x xs pre, pre⟩
+def ListRecTactic {s t u : Tpe} {d : Nat} (R : Recursor s u d)
+    {Pre : s.denote → Prop} {Post : s.denote → t.denote → Prop}
+    (h : ∀ x, Pre x → 0 < R.depth x → dup.Forall Pre (R.split x).2)
+    (base : Impl s t (fun inp ↦ R.depth inp = 0 ∧ Pre inp) Post)
+    (step : Impl (u ⊗ dup s d ⊗ dup t d) t
+      (fun (p, (inp, res)) ↦ dup.Forall₂ Post inp res ∧ Pre (R.unsplit (p, inp)))
+      (fun (p, inp, _) out ↦ Post (R.unsplit (p, inp)) out)) :
+    Impl s t Pre Post :=
+  { code := .listRec R base.code step.code
+    correct := by
+      intro inp
+      -- `Trm.eval` of a `.listRec` is definitionally the recursor's fold.
+      show Pre inp → Post inp (R.fold base.code.eval step.code.eval inp)
+      induction inp using Recursor.fold.induct R with
+      | case1 x hx =>
+        intro pre
+        rw [R.fold_eq, if_pos hx]
+        exact base.correct x ⟨hx, pre⟩
+      | case2 x hx ih =>
+        intro pre
+        have hpos : 0 < R.depth x := Nat.pos_of_ne_zero hx
+        have hPre := (dup.forall_iff _).mp (h x pre hpos)
+        rw [R.fold_eq, if_neg hx]
+        nth_rw 1 [← R.unsplit_split x hpos]
+        -- Each child is smaller, so the induction hypothesis gives it its `Post`;
+        -- `dup.forall₂_map` lifts that pointwise over the whole tuple of children.
+        refine step.correct ((R.split x).1, (R.split x).2, _)
+          ⟨dup.forall₂_map _ fun y hy => ih y (R.depth_lt_of_mem hpos hy) (hPre y hy),
+           ?_⟩
+        rwa [R.unsplit_split x hpos]
   }
 
---version without the parameter t
-def ListRecTactic' {s : Tpe} {Pre : List Nat → Prop} {Post : List Nat → s.denote → Prop}
-  (h : ∀ x, ∀ xs, Pre (x :: xs) → Pre xs)
-  (base : Impl .unit s (fun _ => Pre []) (fun _ out ↦ Post [] out))
-  (step : Impl (.pair s (.pair .nat .list)) s (fun (res, (_, xs)) ↦ Post xs res) (fun (_, (x, xs)) out ↦ Post (x :: xs) out)) :
-    Impl .list s Pre Post :=
-  {
-    code := .lam fun k => .app (.listRec base.code (.lam fun l => .app step.code (.snd (.var l)))) (.mkPair .unit (.var k))
+def ListRecTactic' {s t u : Tpe} {d : Nat} (R : Recursor s u d) {Pre : s.denote → Prop} {Post : s.denote → t.denote → Prop}
+  (base : Impl s t (fun inp ↦ R.depth inp = 0 ∧ Pre inp) Post)
+  (step : Impl (u ⊗ dup s d) t (fun inp ↦ Pre (R.unsplit inp)) (fun inp out ↦ Post (R.unsplit inp) out)) :
+    Impl s t Pre Post :=
+  { code := .listRec R base.code (.lam fun k => .app step.code <| .mkPair (.fst (.var k)) (.fst (.snd (.var k))))
     correct inp pre := by
-      induction inp with
-      | nil => exact base.correct _ (by trivial)
-      | cons x xs ih => exact step.correct ⟨_, ⟨x, xs⟩⟩ (ih <| h x xs pre)
-  }
-
-/- Version of ListRecTactic that also hands the step case the original precondition, rather than
-just the recursive result's postcondition. Needed whenever the step has to reason about the input
-it was called on -- InsertionSort's step, for instance, needs `Ordered` of the tail. -/
-def ListRecTacticPre {s t : Tpe} {Pre : t.denote × List Nat → Prop} {Post : t.denote × List Nat → s.denote → Prop}
-  (h : ∀ p, ∀ x, ∀ xs, Pre (p, x :: xs) → Pre (p, xs))
-  (base : Impl t s (fun inp ↦ Pre (inp, [])) (fun p out ↦ Post (p, []) out))
-  (step : Impl (.pair t (.pair s (.pair .nat .list))) s (fun (p, (res, (x, xs))) ↦ Pre (p, x :: xs) ∧ Post (p, xs) res) (fun (p, (_, (x, xs))) out ↦ Post (p, (x :: xs)) out)) :
-    Impl (.pair t .list) s Pre Post :=
-  { code := .listRec base.code step.code
-    correct inp pre := by
-      obtain ⟨par, l⟩ := inp
-      induction l with
-      | nil => exact base.correct par pre
-      | cons x xs ih => exact step.correct ⟨par, ⟨_, ⟨x, xs⟩⟩⟩ ⟨pre, (ih (h _ _ _ pre))⟩
-  }
-
---version without actual recursion RENAME to ListCases
-def ListRecTactic'' {s : Tpe} {Pre : List Nat → Prop} {Post : List Nat → s.denote → Prop}
-  (base : Impl .unit s (fun _ => Pre []) (fun _ out ↦ Post [] out))
-  (step : Impl (.pair .nat .list) s (fun (x, xs) => Pre (x :: xs)) (fun (x, xs) out ↦ Post (x :: xs) out)) :
-    Impl .list s Pre Post :=
-  {
-    code := .lam fun k => .app (.listRec base.code (.lam fun l => .app step.code (.snd (.snd (.var l))))) (.mkPair .unit (.var k))
-    correct inp pre := by
-      induction inp with
-      | nil => exact base.correct _ (by trivial)
-      | cons x xs _ => exact step.correct ⟨x, xs⟩ pre
+      simp [Trm.eval, Trm'.eval, Recursor.fold]
+      by_cases h : R.depth inp = 0 <;> simp [h]
+      · exact base.correct inp ⟨h, pre⟩
+      nth_rw 1 [← R.unsplit_split inp (Nat.zero_lt_of_ne_zero h)]
+      apply step.correct
+      rwa [R.unsplit_split inp (Nat.zero_lt_of_ne_zero h)]
   }
 
 /- Finally we need tactics for relaxing the Pre and Post Conditions-/
@@ -176,7 +186,7 @@ def CasesTactic {s t : Tpe} {Pre : s.denote → Prop} {Post : s.denote → t.den
   (implElse : Impl s t (fun inp => Pre inp ∧ ¬ cond inp) Post) :
     Impl s t Pre (fun inp out => Post inp out) :=
   {
-    code := .lam fun k => .ite (.app implCond.code (.var k)) (.app implThen.code (.var k)) (.app implElse.code (.var k))
+    code := .lam fun k => .ite (implCond.code.appVar k) (implThen.code.appVar k) (implElse.code.appVar k)
     correct inp pre := by
       have hc : implCond.code.eval inp = cond inp := implCond.correct inp pre
       by_cases hcond : cond inp
@@ -307,7 +317,7 @@ def vpairCore : TacticM Unit := do
 
 On a goal
 ```
-Impl s (.pair t u) Pre (fun inp out => A[out.1] ∧ B[out.2])
+Impl s (t ⊗ u) Pre (fun inp out => A[out.1] ∧ B[out.2])
 ```
 `Vpair` reads the component types `t` and `u` off the goal's output type and recovers
 `Post1 := fun inp o₁ => A[o₁]` and `Post2 := fun inp o₂ => B[o₂]` from the goal's
