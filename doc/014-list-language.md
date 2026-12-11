@@ -189,10 +189,19 @@ def IdentityTactic {t : Tpe} {Pre : t.denote → Prop} {Post : t.denote → t.de
 def ConsTactic {t : Tpe} {Pre : t.denote → Prop} {Post : t.denote → List Nat → Prop}
   (impl : Impl t (.nat ⊗ .list) Pre (fun inp ⟨x, xs⟩ => Post inp (x :: xs))) :
     Impl t .list Pre Post :=
-  { code := .lam fun k => .cons (.fst (.app impl.code (.var k))) (.snd (.app impl.code (.var k)))
-    correct := impl.correct
+  { code := .lam fun k => .elimPair .cons (impl.code.appVar k)
+    correct inp pre := by
+      simpa [Trm.eval, Trm'.eval] using impl.correct inp pre
   }
 ```
+
+`appVar` and `elimPair` are *smart constructors* (in
+[`Basic.lean`](../DeductiveVericoding/ListLanguage/Basic.lean)). They simplify the term while it
+is being built: `appVar` turns `(λ x => body)(k)` into `body` with `k` in place of `x`, and
+`elimPair .cons` turns a literal pair `(a, b)` into `a :: b`. If the sub-program's code is not a
+literal pair, `elimPair` computes it once and binds it to a variable, so the code is never
+duplicated. Each smart constructor comes with a `simp` lemma showing that it does not change
+what the program evaluates to, and the correctness proofs use these lemmas.
 
 The others follow the same pattern. The ones used below are:
 - `NumTactic n` (closing), which returns the constant `n`;
@@ -263,10 +272,10 @@ program text or its proof:
 #eval List123Solution'.code.eval ()   -- [1, 2, 3]
 ```
 
-Due to the nature of the stepwise derivation, the program is quite long and incomprehensible. In future work one could compress these generated programs while preserving correctness.
+Because the combinators use smart constructors, the derived program is exactly the hand-written one:
 
 ```
-#eval ListLanguage.Trm.pretty List123Solution'.code -- "(λ x0 : Unit => (λ x1 : (Nat × List) => x1.1 :: x1.2)((λ x2 : Unit => ((λ x3 : Unit => 1)(x2), (λ x4 : Unit => (λ x5 : (Nat × List) => x5.1 :: x5.2)((λ x6 : Unit => ((λ x7 : Unit => 2)(x6), (λ x8 : Unit => (λ x9 : (Nat × List) => x9.1 :: x9.2)((λ x10 : Unit => ((λ x11 : Unit => 3)(x10), (λ x12 : Unit => [])(x10)))(x8)))(x6)))(x4)))(x2)))(x0)))"
+#eval ListLanguage.Trm.pretty List123Solution'.code -- "(λ x0 : Unit => 1 :: 2 :: 3 :: [])"
 ```
 
 **By search.** Every step above was "`apply` some combinator, then prove a small obligation".
@@ -808,7 +817,6 @@ This is a proof of concept for an important idea. One can think of this translat
   on the same pair of numbers), testing a list for emptiness (`head` and `tail` have no
   combinator), folds that return functions (no combinator applies a function taken from the
   input), and arithmetic (the language has none).
-- **The output is unsimplified.** There is no simplifier for the synthesized terms yet.
 
 ## Conclusion
 
@@ -831,8 +839,6 @@ Some directions for future work include
   same specification.
 - **A richer language.** Equality tests, emptiness tests and arithmetic would bring the remaining
   frontier problems within reach.
-- **Better programs.** A simplifier for the synthesized terms, and some way to prefer efficient
-  derivations over merely correct ones.
 - **Translations between languages.** Extending the verified translation beyond `UnCons`, so a
   problem can be solved in whichever language makes its derivation easiest.
 

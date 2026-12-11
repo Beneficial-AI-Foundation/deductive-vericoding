@@ -51,18 +51,18 @@ def ContradictionTactic {s t : Tpe} {Pre : t.denote → Prop} {Post : t.denote �
 def ConsTactic {t : Tpe} {Pre : t.denote → Prop} {Post : t.denote → List Nat → Prop}
   (impl : Impl t (.nat ⊗ .list) Pre (fun inp ⟨x, xs⟩ => Post inp (x :: xs))) :
     Impl t .list Pre Post :=
-  { code := .lam fun k => .app (.lam fun p => .cons (.fst (.var p)) (.snd (.var p)))
-                                (.app impl.code (.var k))
-    correct := impl.correct
+  { code := .lam fun k => .elimPair .cons (impl.code.appVar k)
+    correct inp pre := by
+      simpa [Trm.eval, Trm'.eval] using impl.correct inp pre
   }
 
 /- reduces a boolean comparison to a pair problem -/
 def LETactic {t : Tpe} {Pre : t.denote → Prop} {Post : t.denote → Bool → Prop}
   (impl : Impl t (.nat ⊗ .nat) Pre (fun inp ⟨x, y⟩ => Post inp (Nat.ble x y))) :
     Impl t .bool Pre Post :=
-  { code := .lam fun k => .app (.lam fun p => .le (.fst (.var p)) (.snd (.var p)))
-                                (.app impl.code (.var k))
-    correct := impl.correct
+  { code := .lam fun k => .elimPair .le (impl.code.appVar k)
+    correct inp pre := by
+      simpa [Trm.eval, Trm'.eval] using impl.correct inp pre
   }
 
 /- reduces a pair problem to two independent impls-/
@@ -71,21 +71,24 @@ def PairTactic {s t u : Tpe} {Pre : s.denote → Prop}
   (impl1 : Impl s t Pre Post1)
   (impl2 : Impl s u Pre Post2) :
     Impl s (t ⊗ u) Pre (fun inp out => Post1 inp out.1 ∧ Post2 inp out.2) :=
-  { code := .lam fun k => .mkPair (.app impl1.code (.var k)) (.app impl2.code (.var k))
-    correct inp pre := ⟨impl1.correct inp pre, impl2.correct inp pre⟩
+  { code := .lam fun k => .mkPair (impl1.code.appVar k) (impl2.code.appVar k)
+    correct inp pre := by
+      simpa [Trm.eval, Trm'.eval] using ⟨impl1.correct inp pre, impl2.correct inp pre⟩
   }
 
 def FstTactic {s t u : Tpe} {Pre : s.denote → Prop} {Post : s.denote → t.denote → Prop}
   (impl : Impl s (t ⊗ u) Pre (fun inp out => Post inp out.1)) :
     Impl s t Pre Post :=
-  { code := .lam fun k => .fst (.app impl.code (.var k)), correct := impl.correct }
+  { code := .lam fun k => (impl.code.appVar k).fst'
+    correct inp pre := by simpa [Trm.eval, Trm'.eval] using impl.correct inp pre }
 
 /- TODO: write Fst' and Snd' with stronger reduction-/
 
 def SndTactic {s t u : Tpe} {Pre : s.denote → Prop} {Post : s.denote → u.denote → Prop}
   (impl : Impl s (t ⊗ u) Pre (fun inp out => Post inp out.2)) :
     Impl s u Pre Post :=
-  { code := .lam fun k => .snd (.app impl.code (.var k)), correct := impl.correct }
+  { code := .lam fun k => (impl.code.appVar k).snd'
+    correct inp pre := by simpa [Trm.eval, Trm'.eval] using impl.correct inp pre }
 
 --should be scrapped at some point
 def SwapTactic {s t u : Tpe} {Pre : s.denote × t.denote → Prop} {Post : s.denote × t.denote → u.denote → Prop}
@@ -183,7 +186,7 @@ def CasesTactic {s t : Tpe} {Pre : s.denote → Prop} {Post : s.denote → t.den
   (implElse : Impl s t (fun inp => Pre inp ∧ ¬ cond inp) Post) :
     Impl s t Pre (fun inp out => Post inp out) :=
   {
-    code := .lam fun k => .ite (.app implCond.code (.var k)) (.app implThen.code (.var k)) (.app implElse.code (.var k))
+    code := .lam fun k => .ite (implCond.code.appVar k) (implThen.code.appVar k) (implElse.code.appVar k)
     correct inp pre := by
       have hc : implCond.code.eval inp = cond inp := implCond.correct inp pre
       by_cases hcond : cond inp

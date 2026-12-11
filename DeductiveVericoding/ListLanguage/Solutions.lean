@@ -202,7 +202,7 @@ def List123Solution' : List123Problem := by
       · apply NilTactic
         simp
 
-#eval ListLanguage.Trm.pretty List123Solution'.code -- "(λ x0 : Unit => (λ x1 : (Nat × List) => x1.1 :: x1.2)((λ x2 : Unit => ((λ x3 : Unit => 1)(x2), (λ x4 : Unit => (λ x5 : (Nat × List) => x5.1 :: x5.2)((λ x6 : Unit => ((λ x7 : Unit => 2)(x6), (λ x8 : Unit => (λ x9 : (Nat × List) => x9.1 :: x9.2)((λ x10 : Unit => ((λ x11 : Unit => 3)(x10), (λ x12 : Unit => [])(x10)))(x8)))(x6)))(x4)))(x2)))(x0)))"
+#eval ListLanguage.Trm.pretty List123Solution'.code -- "(λ x0 : Unit => 1 :: 2 :: 3 :: [])"
 
 def AppendConstantSolution' : AppendConstantProblem := by
   apply ListRecTactic UnCons
